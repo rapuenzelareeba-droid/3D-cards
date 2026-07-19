@@ -1,0 +1,1277 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Arcana — Gesture-Controlled Tarot Reading</title>
+<link href="https://fonts.googleapis.com/css2?family=Cinzel:wght@400;700;900&family=Cormorant+Garant:ital,wght@0,300;0,500;1,300&display=swap" rel="stylesheet">
+<link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.5.0/css/all.min.css">
+<style>
+  :root {
+    --bg: #06010f;
+    --fg: #e8dcc8;
+    --muted: #6b5a7a;
+    --accent: #d4a853;
+    --card: #110825;
+    --border: #2a1845;
+    --glow: #7b2fbe;
+    --deep: #0a0618;
+  }
+  *, *::before, *::after { margin: 0; padding: 0; box-sizing: border-box; }
+  html, body { width: 100%; height: 100%; overflow: hidden; background: var(--bg); font-family: 'Cormorant Garant', serif; color: var(--fg); }
+  #three-canvas { position: fixed; top: 0; left: 0; width: 100%; height: 100%; z-index: 1; }
+  #hand-preview {
+    position: fixed; bottom: 20px; right: 20px; width: 200px; height: 150px;
+    border: 1px solid var(--border); border-radius: 10px; overflow: hidden;
+    z-index: 100; opacity: 0.7; background: rgba(10,6,24,0.8);
+    box-shadow: 0 0 20px rgba(123,47,190,0.2); transition: opacity 0.4s;
+  }
+  #hand-preview:hover { opacity: 1; }
+  #hand-canvas { width: 100%; height: 100%; }
+  #status-bar {
+    position: fixed; top: 20px; left: 50%; transform: translateX(-50%);
+    z-index: 100; display: flex; align-items: center; gap: 10px;
+    padding: 8px 20px; border-radius: 30px;
+    background: rgba(10,6,24,0.85); border: 1px solid var(--border);
+    backdrop-filter: blur(10px); font-family: 'Cinzel', serif; font-size: 13px;
+    letter-spacing: 1px; color: var(--muted); transition: all 0.5s;
+  }
+  #status-dot {
+    width: 8px; height: 8px; border-radius: 50%;
+    background: #ff4444; transition: background 0.4s, box-shadow 0.4s;
+  }
+  #status-dot.active { background: #44ff88; box-shadow: 0 0 8px #44ff88; }
+  #status-dot.tracking { background: var(--accent); box-shadow: 0 0 8px var(--accent); }
+  #instructions {
+    position: fixed; bottom: 30px; left: 50%; transform: translateX(-50%);
+    z-index: 100; text-align: center; font-size: 16px; color: var(--muted);
+    font-style: italic; letter-spacing: 0.5px;
+    transition: opacity 0.6s, transform 0.6s;
+    text-shadow: 0 0 20px rgba(123,47,190,0.3);
+  }
+  #instructions.hidden { opacity: 0; transform: translateX(-50%) translateY(20px); pointer-events: none; }
+  #card-info {
+    position: fixed; right: 40px; top: 50%; transform: translateY(-50%) translateX(30px);
+    z-index: 100; width: 300px; padding: 35px 30px;
+    background: rgba(10,6,24,0.92); border: 1px solid var(--border);
+    border-radius: 16px; backdrop-filter: blur(15px);
+    opacity: 0; pointer-events: none;
+    transition: opacity 0.8s ease, transform 0.8s ease;
+    box-shadow: 0 0 40px rgba(123,47,190,0.15), inset 0 0 30px rgba(123,47,190,0.05);
+  }
+  #card-info.visible { opacity: 1; transform: translateY(-50%) translateX(0); pointer-events: auto; }
+  #card-info .card-numeral {
+    font-family: 'Cinzel', serif; font-size: 14px; font-weight: 400;
+    color: var(--accent); letter-spacing: 3px; margin-bottom: 8px;
+  }
+  #card-info .card-name {
+    font-family: 'Cinzel', serif; font-size: 28px; font-weight: 900;
+    color: var(--fg); line-height: 1.2; margin-bottom: 20px;
+    border-bottom: 1px solid var(--border); padding-bottom: 16px;
+  }
+  #card-info .card-meaning {
+    font-size: 18px; line-height: 1.7; color: var(--muted); font-style: italic;
+  }
+  #card-info .card-keywords {
+    margin-top: 16px; font-size: 14px; color: var(--accent);
+    font-family: 'Cinzel', serif; letter-spacing: 1px;
+  }
+  #loading-overlay {
+    position: fixed; inset: 0; z-index: 999; background: var(--bg);
+    display: flex; flex-direction: column; align-items: center; justify-content: center;
+    transition: opacity 1s ease;
+  }
+  #loading-overlay.fade-out { opacity: 0; pointer-events: none; }
+  #loading-overlay .title {
+    font-family: 'Cinzel', serif; font-size: 42px; font-weight: 900;
+    color: var(--accent); letter-spacing: 8px; margin-bottom: 30px;
+    text-shadow: 0 0 30px rgba(212,168,83,0.3);
+  }
+  #loading-overlay .spinner {
+    width: 40px; height: 40px; border: 2px solid var(--border);
+    border-top-color: var(--accent); border-radius: 50%;
+    animation: spin 1s linear infinite;
+  }
+  #loading-overlay .sub {
+    margin-top: 20px; font-size: 15px; color: var(--muted); letter-spacing: 2px;
+  }
+  @keyframes spin { to { transform: rotate(360deg); } }
+  @media (max-width: 768px) {
+    #card-info { right: 15px; width: 250px; padding: 25px 20px; }
+    #card-info .card-name { font-size: 22px; }
+    #hand-preview { width: 140px; height: 105px; bottom: 10px; right: 10px; }
+    #loading-overlay .title { font-size: 28px; }
+  }
+  @media (prefers-reduced-motion: reduce) {
+    *, *::before, *::after { animation-duration: 0.01ms !important; transition-duration: 0.01ms !important; }
+  }
+</style>
+</head>
+<body>
+
+<div id="loading-overlay">
+  <div class="title">ARCANA</div>
+  <div class="spinner"></div>
+  <div class="sub">Preparing the deck...</div>
+</div>
+
+<video id="webcam" autoplay playsinline style="display:none;"></video>
+
+<div id="status-bar">
+  <div id="status-dot"></div>
+  <span id="status-text">Initializing camera...</span>
+</div>
+
+<div id="hand-preview">
+  <canvas id="hand-canvas"></canvas>
+</div>
+
+<div id="instructions">Allow camera access to begin your reading</div>
+
+<div id="card-info">
+  <div class="card-numeral" id="info-numeral"></div>
+  <div class="card-name" id="info-name"></div>
+  <div class="card-meaning" id="info-meaning"></div>
+  <div class="card-keywords" id="info-keywords"></div>
+</div>
+
+<canvas id="three-canvas"></canvas>
+
+<script src="https://cdn.jsdelivr.net/npm/@mediapipe/hands@0.4.1675469240/hands.js" crossorigin="anonymous"></script>
+<script src="https://cdn.jsdelivr.net/npm/@mediapipe/camera_utils@0.3.1675466862/camera_utils.js" crossorigin="anonymous"></script>
+
+<script type="importmap">
+{
+  "imports": {
+    "three": "https://unpkg.com/three@0.160.0/build/three.module.js",
+    "three/addons/": "https://unpkg.com/three@0.160.0/examples/jsm/"
+  }
+}
+</script>
+
+<script type="module">
+import * as THREE from 'three';
+
+/* ============================================================
+   MAJOR ARCANA DATA — 22 cards with meanings and accent colors
+   ============================================================ */
+const MAJOR_ARCANA = [
+  { id:0,  name:'The Fool',        numeral:'0',   accent:'#FFD700', meaning:'A leap of faith into the unknown. Infinite potential awaits those who dare to begin.', keywords:'INNOCENCE · SPONTANEITY · NEW JOURNEY' },
+  { id:1,  name:'The Magician',    numeral:'I',   accent:'#E74C3C', meaning:'You possess all the tools needed to manifest your desires. Channel your will with intention.', keywords:'MANIFESTATION · SKILL · FOCUSED WILL' },
+  { id:2,  name:'The High Priestess', numeral:'II', accent:'#9B59B6', meaning:'Trust the whispers of your intuition. Hidden knowledge surfaces in silence and stillness.', keywords:'INTUITION · MYSTERY · INNER WISDOM' },
+  { id:3,  name:'The Empress',     numeral:'III', accent:'#27AE60', meaning:'Abundance flows through creation and nurturing. Connect with the sensual richness of life.', keywords:'FERTILITY · NURTURING · ABUNDANCE' },
+  { id:4,  name:'The Emperor',     numeral:'IV',  accent:'#E67E22', meaning:'Structure and authority provide the foundation for achievement. Lead with discipline and vision.', keywords:'AUTHORITY · STRUCTURE · STABILITY' },
+  { id:5,  name:'The Hierophant',  numeral:'V',   accent:'#3498DB', meaning:'Seek wisdom from tradition and established guidance. Sacred knowledge is passed through connection.', keywords:'TRADITION · SPIRITUAL GUIDANCE · CONFORMITY' },
+  { id:6,  name:'The Lovers',      numeral:'VI',  accent:'#E91E63', meaning:'A profound choice between paths aligned with the heart. Harmony through authentic connection.', keywords:'LOVE · CHOICE · HARMONY · ALIGNMENT' },
+  { id:7,  name:'The Chariot',     numeral:'VII', accent:'#F39C12', meaning:'Victory through sheer determination and controlled force. Master the opposing forces within.', keywords:'WILLPOWER · VICTORY · DETERMINATION' },
+  { id:8,  name:'Strength',        numeral:'VIII',accent:'#FF9800', meaning:'True power is gentle yet unyielding. Courage comes from compassion, not domination.', keywords:'COURAGE · PATIENCE · INNER POWER' },
+  { id:9,  name:'The Hermit',      numeral:'IX',  accent:'#607D8B', meaning:'Withdraw from the noise to find your inner light. Solitude is the gateway to deeper truth.', keywords:'INTROSPECTION · SOLITUDE · GUIDANCE' },
+  { id:10, name:'Wheel of Fortune',numeral:'X',   accent:'#8E44AD', meaning:'The cycle turns — what rises must fall, and what falls shall rise again. Embrace change.', keywords:'CYCLES · FATE · TURNING POINT' },
+  { id:11, name:'Justice',         numeral:'XI',  accent:'#1ABC9C', meaning:'Truth demands accountability. Cause and effect are in perfect balance — honesty is your shield.', keywords:'FAIRNESS · TRUTH · ACCOUNTABILITY' },
+  { id:12, name:'The Hanged Man',  numeral:'XII', accent:'#2980B9', meaning:'Surrender your old perspective to see anew. In stillness and sacrifice, profound insight dawns.', keywords:'SURRENDER · NEW PERSPECTIVE · SACRIFICE' },
+  { id:13, name:'Death',           numeral:'XIII',accent:'#7F8C8D', meaning:'An ending that clears the ground for transformation. Release what no longer serves your evolution.', keywords:'TRANSFORMATION · ENDINGS · REBIRTH' },
+  { id:14, name:'Temperance',      numeral:'XIV', accent:'#00BCD4', meaning:'Blend opposing forces into a higher synthesis. Patience and moderation reveal the middle path.', keywords:'BALANCE · MODERATION · PATIENCE' },
+  { id:15, name:'The Devil',       numeral:'XV',  accent:'#C0392B', meaning:'Confront the chains you have accepted willingly. Shadow work liberates more than it frightens.', keywords:'BONDAGE · SHADOW · MATERIALISM' },
+  { id:16, name:'The Tower',       numeral:'XVI', accent:'#D32F2F', meaning:'A sudden upheaval shatters false structures. From the rubble, truth rises like a phoenix.', keywords:'UPHEAVAL · REVELATION · AWAKENING' },
+  { id:17, name:'The Star',        numeral:'XVII',accent:'#00E5FF', meaning:'After the storm, serene hope returns. Inspiration flows freely — you are guided by distant light.', keywords:'HOPE · INSPIRATION · SERENITY' },
+  { id:18, name:'The Moon',        numeral:'XVIII',accent:'#5C6BC0', meaning:'Navigate by the light of dreams and instincts. Not all is as it appears in the twilight.', keywords:'ILLUSION · INTUITION · SUBCONSCIOUS' },
+  { id:19, name:'The Sun',         numeral:'XIX', accent:'#FFC107', meaning:'Radiant joy and success illuminate your path. Vitality and clarity pour forth without reservation.', keywords:'JOY · SUCCESS · VITALITY · CLARITY' },
+  { id:20, name:'Judgement',       numeral:'XX',  accent:'#AB47BC', meaning:'A great awakening calls you to rise. Evaluate your past with compassion and answer the higher call.', keywords:'REBIRTH · CALLING · ABSOLUTION' },
+  { id:21, name:'The World',       numeral:'XXI', accent:'#FFD54F', meaning:'The journey completes its circle. Fulfillment, wholeness, and the threshold of a new cycle await.', keywords:'COMPLETION · FULFILLMENT · INTEGRATION' },
+];
+
+/* ============================================================
+   SHAPE DRAWING HELPERS for procedural card textures
+   ============================================================ */
+function drawStar(ctx, cx, cy, outerR, innerR, pts) {
+  outerR = Math.max(1, outerR); innerR = Math.max(0.5, innerR);
+  ctx.beginPath();
+  for (let i = 0; i < pts * 2; i++) {
+    const r = i % 2 === 0 ? outerR : innerR;
+    const a = (i * Math.PI / pts) - Math.PI / 2;
+    i === 0 ? ctx.moveTo(cx + Math.cos(a)*r, cy + Math.sin(a)*r) : ctx.lineTo(cx + Math.cos(a)*r, cy + Math.sin(a)*r);
+  }
+  ctx.closePath();
+}
+function drawCircleShape(ctx, cx, cy, r) { r = Math.max(1, r); ctx.beginPath(); ctx.arc(cx, cy, r, 0, Math.PI*2); }
+function drawTriangle(ctx, cx, cy, size, rot=0) {
+  size = Math.max(1, size); ctx.beginPath();
+  for (let i = 0; i < 3; i++) {
+    const a = rot + (i * Math.PI * 2 / 3) - Math.PI / 2;
+    i === 0 ? ctx.moveTo(cx + Math.cos(a)*size, cy + Math.sin(a)*size) : ctx.lineTo(cx + Math.cos(a)*size, cy + Math.sin(a)*size);
+  }
+  ctx.closePath();
+}
+function drawDiamond(ctx, cx, cy, w, h) {
+  w = Math.max(1, w); h = Math.max(1, h); ctx.beginPath();
+  ctx.moveTo(cx, cy-h); ctx.lineTo(cx+w, cy); ctx.lineTo(cx, cy+h); ctx.lineTo(cx-w, cy); ctx.closePath();
+}
+function drawCross(ctx, cx, cy, size, thick) {
+  size = Math.max(1, size); thick = Math.max(1, thick);
+  ctx.beginPath();
+  ctx.rect(cx-thick/2, cy-size, thick, size*2);
+  ctx.rect(cx-size, cy-thick/2, size*2, thick);
+}
+function drawCrescent(ctx, cx, cy, r) {
+  r = Math.max(2, r); ctx.beginPath();
+  ctx.arc(cx, cy, r, -Math.PI*0.45, Math.PI*0.45, false);
+  ctx.arc(cx + r*0.45, cy, r*0.78, Math.PI*0.4, -Math.PI*0.4, true);
+  ctx.closePath();
+}
+function drawEye(ctx, cx, cy, w, h) {
+  w = Math.max(2, w); h = Math.max(1, h);
+  ctx.beginPath(); ctx.ellipse(cx, cy, w, h, 0, 0, Math.PI*2); ctx.closePath();
+}
+function drawInfinity(ctx, cx, cy, r) {
+  r = Math.max(2, r); ctx.beginPath();
+  ctx.moveTo(cx, cy);
+  ctx.bezierCurveTo(cx-r, cy-r*0.8, cx-r*2, cy+r*0.8, cx, cy);
+  ctx.bezierCurveTo(cx+r*2, cy-r*0.8, cx+r, cy+r*0.8, cx, cy);
+  ctx.closePath();
+}
+function drawSpiral(ctx, cx, cy, r, turns) {
+  r = Math.max(2, r); ctx.beginPath();
+  for (let i = 0; i <= turns * 100; i++) {
+    const t = i / 100;
+    const a = t * Math.PI * 2;
+    const cr = (t / turns) * r;
+    i === 0 ? ctx.moveTo(cx + Math.cos(a)*cr, cy + Math.sin(a)*cr) : ctx.lineTo(cx + Math.cos(a)*cr, cy + Math.sin(a)*cr);
+  }
+}
+
+/* Draw unique symbol for each card (line-art style, centered at cx,cy) */
+function drawCardSymbol(ctx, id, cx, cy) {
+  const c = MAJOR_ARCANA[id].accent;
+  ctx.save(); ctx.strokeStyle = c; ctx.fillStyle = c;
+  ctx.lineWidth = 2.5; ctx.lineCap = 'round'; ctx.lineJoin = 'round';
+
+  switch(id) {
+    case 0: // The Fool — sun + path + bag
+      drawStar(ctx, cx, cy-70, 38, 18, 8); ctx.stroke();
+      drawCircleShape(ctx, cx, cy+30, 22); ctx.stroke();
+      ctx.beginPath(); ctx.moveTo(cx-50,cy+80); ctx.quadraticCurveTo(cx,cy+40,cx+50,cy+90); ctx.stroke();
+      break;
+    case 1: // The Magician — infinity + cup + wand
+      drawInfinity(ctx, cx, cy-50, 30); ctx.stroke();
+      drawCupShape(ctx, cx-55, cy+40, 22); ctx.stroke();
+      ctx.fillRect(cx-3, cy+10, 6, 70); ctx.strokeRect(cx-3, cy+10, 6, 70);
+      ctx.beginPath(); ctx.arc(cx, cy+5, 12, 0, Math.PI*2); ctx.stroke();
+      break;
+    case 2: // The High Priestess — pillars + veil + moon
+      ctx.fillRect(cx-60, cy-80, 14, 160); ctx.strokeRect(cx-60, cy-80, 14, 160);
+      ctx.fillRect(cx+46, cy-80, 14, 160); ctx.strokeRect(cx+46, cy-80, 14, 160);
+      ctx.beginPath(); ctx.moveTo(cx-46,cy-80); ctx.quadraticCurveTo(cx,cy+10,cx+46,cy-80); ctx.stroke();
+      drawCrescent(ctx, cx, cy+50, 25); ctx.fill();
+      break;
+    case 3: // The Empress — crown + wheat + Venus
+      for (let i = -2; i <= 2; i++) { ctx.beginPath(); ctx.moveTo(cx+i*18,cy-60); ctx.lineTo(cx+i*18,cy-90); ctx.lineTo(cx+i*18+8,cy-60); ctx.stroke(); }
+      ctx.beginPath(); ctx.moveTo(cx,cy-20); ctx.lineTo(cx,cy+80); ctx.stroke();
+      for (let s = -1; s <= 1; s += 2) { for (let j = 0; j < 5; j++) {
+        const yy = cy - 10 + j * 20;
+        ctx.beginPath(); ctx.moveTo(cx, yy); ctx.quadraticCurveTo(cx+s*25, yy-10, cx+s*35, yy+5); ctx.stroke();
+      }}
+      drawCircleShape(ctx, cx, cy+60, 15); ctx.stroke();
+      break;
+    case 4: // The Emperor — throne + scepter + square
+      ctx.strokeRect(cx-50, cy-80, 100, 160);
+      ctx.strokeRect(cx-40, cy-70, 80, 140);
+      ctx.fillRect(cx+55, cy-40, 6, 100); ctx.strokeRect(cx+55, cy-40, 6, 100);
+      drawDiamond(ctx, cx+58, cy-50, 12, 12); ctx.stroke();
+      drawCross(ctx, cx, cy+10, 30, 8); ctx.stroke();
+      break;
+    case 5: // The Hierophant — keys + crown + staff
+      ctx.beginPath(); ctx.arc(cx, cy-65, 25, Math.PI, 0); ctx.stroke();
+      ctx.fillRect(cx-25, cy-65, 50, 6); ctx.strokeRect(cx-25, cy-65, 50, 6);
+      for (let s = -1; s <= 1; s += 2) {
+        ctx.beginPath(); ctx.moveTo(cx+s*25, cy-20); ctx.lineTo(cx+s*25, cy+60); ctx.stroke();
+        ctx.beginPath(); ctx.arc(cx+s*25, cy+65, 10, 0, Math.PI*2); ctx.stroke();
+        ctx.beginPath(); ctx.moveTo(cx+s*20, cy+55); ctx.lineTo(cx+s*30, cy+55); ctx.stroke();
+      }
+      ctx.beginPath(); ctx.moveTo(cx, cy-20); ctx.lineTo(cx, cy+70); ctx.stroke();
+      drawCross(ctx, cx, cy+75, 15, 6); ctx.stroke();
+      break;
+    case 6: // The Lovers — two figures + heart + arrow
+      for (let s = -1; s <= 1; s += 2) {
+        ctx.beginPath(); ctx.arc(cx+s*30, cy-50, 16, 0, Math.PI*2); ctx.stroke();
+        ctx.beginPath(); ctx.moveTo(cx+s*30, cy-34); ctx.lineTo(cx+s*30, cy+40); ctx.stroke();
+        ctx.beginPath(); ctx.moveTo(cx+s*30, cy-10); ctx.lineTo(cx+s*50, cy+30); ctx.stroke();
+      }
+      ctx.beginPath(); ctx.moveTo(cx-10,cy-30); ctx.quadraticCurveTo(cx,cy-70,cx+10,cy-30);
+      ctx.quadraticCurveTo(cx,cy,cx-10,cy-30); ctx.fill();
+      break;
+    case 7: // The Chariot — chariot + stars + sphinxes
+      ctx.strokeRect(cx-45, cy-30, 90, 80);
+      ctx.beginPath(); ctx.moveTo(cx-55,cy+50); ctx.lineTo(cx-55,cy+10); ctx.lineTo(cx-45,cy+10); ctx.stroke();
+      ctx.beginPath(); ctx.moveTo(cx+55,cy+50); ctx.lineTo(cx+55,cy+10); ctx.lineTo(cx+45,cy+10); ctx.stroke();
+      drawStar(ctx, cx-25, cy-55, 14, 6, 6); ctx.fill();
+      drawStar(ctx, cx+25, cy-55, 14, 6, 6); ctx.fill();
+      drawStar(ctx, cx, cy-65, 10, 4, 4); ctx.fill();
+      break;
+    case 8: // Strength — lion + infinity + figure
+      drawInfinity(ctx, cx, cy-65, 22); ctx.stroke();
+      ctx.beginPath(); ctx.arc(cx, cy+10, 40, 0, Math.PI*2); ctx.stroke();
+      drawCircleShape(ctx, cx-12, cy-5, 5); ctx.fill();
+      ctx.beginPath(); ctx.moveTo(cx+15,cy+5); ctx.quadraticCurveTo(cx+35,cy+10,cx+30,cy+20); ctx.stroke();
+      ctx.beginPath(); ctx.arc(cx, cy+70, 12, 0, Math.PI*2); ctx.stroke();
+      ctx.beginPath(); ctx.moveTo(cx,cy+58); ctx.lineTo(cx,cy+40); ctx.stroke();
+      break;
+    case 9: // The Hermit — lantern + staff + mountain
+      ctx.beginPath(); ctx.moveTo(cx, cy-80); ctx.lineTo(cx, cy+80); ctx.stroke();
+      drawDiamond(ctx, cx, cy-85, 12, 18); ctx.stroke();
+      drawStar(ctx, cx, cy-85, 8, 4, 6); ctx.fill();
+      ctx.beginPath(); ctx.moveTo(cx-70,cy+80); ctx.lineTo(cx-20,cy-20); ctx.lineTo(cx+10,cy+80); ctx.stroke();
+      ctx.beginPath(); ctx.moveTo(cx+10,cy+80); ctx.lineTo(cx+40,cy-10); ctx.lineTo(cx+70,cy+80); ctx.stroke();
+      break;
+    case 10: // Wheel of Fortune — wheel + sphinx + snake
+      drawCircleShape(ctx, cx, cy, 65); ctx.stroke();
+      drawCircleShape(ctx, cx, cy, 45); ctx.stroke();
+      for (let i = 0; i < 8; i++) { const a = i*Math.PI/4; ctx.beginPath(); ctx.moveTo(cx+Math.cos(a)*45,cy+Math.sin(a)*45); ctx.lineTo(cx+Math.cos(a)*65,cy+Math.sin(a)*65); ctx.stroke(); }
+      drawStar(ctx, cx, cy, 18, 8, 4); ctx.fill();
+      drawTriangle(ctx, cx, cy-75, 15, 0); ctx.fill();
+      break;
+    case 11: // Justice — scales + sword
+      ctx.beginPath(); ctx.moveTo(cx,cy-80); ctx.lineTo(cx,cy+20); ctx.stroke();
+      ctx.beginPath(); ctx.moveTo(cx-50,cy-80); ctx.lineTo(cx+50,cy-80); ctx.stroke();
+      ctx.beginPath(); ctx.arc(cx-50,cy-55, 20, 0, Math.PI*2); ctx.stroke();
+      ctx.beginPath(); ctx.arc(cx+50,cy-55, 20, 0, Math.PI*2); ctx.stroke();
+      ctx.fillRect(cx-3, cy+20, 6, 60); ctx.strokeRect(cx-3, cy+20, 6, 60);
+      drawTriangle(ctx, cx, cy+20, 15, Math.PI); ctx.fill();
+      break;
+    case 12: // The Hanged Man — figure + halo + circle
+      drawCircleShape(ctx, cx, cy, 55); ctx.stroke();
+      drawCircleShape(ctx, cx, cy-50, 18); ctx.stroke();
+      ctx.beginPath(); ctx.moveTo(cx,cy-32); ctx.lineTo(cx,cy+40); ctx.stroke();
+      ctx.beginPath(); ctx.moveTo(cx,cy-15); ctx.lineTo(cx-30,cy+10); ctx.stroke();
+      ctx.beginPath(); ctx.moveTo(cx,cy-15); ctx.lineTo(cx+30,cy+10); ctx.stroke();
+      ctx.beginPath(); ctx.moveTo(cx,cy+40); ctx.lineTo(cx-15,cy+65); ctx.stroke();
+      ctx.beginPath(); ctx.moveTo(cx,cy+40); ctx.lineTo(cx+15,cy+65); ctx.stroke();
+      break;
+    case 13: // Death — rose + scythe
+      ctx.beginPath(); ctx.moveTo(cx+60,cy-80); ctx.quadraticCurveTo(cx-20,cy-40,cx-50,cy+80); ctx.stroke();
+      drawCircleShape(ctx, cx+60, cy-80, 20); ctx.stroke();
+      for (let i = 0; i < 5; i++) { const a = i*Math.PI*2/5-Math.PI/2; ctx.beginPath(); ctx.ellipse(cx+60+Math.cos(a)*12, cy-80+Math.sin(a)*12, 8, 4, a, 0, Math.PI*2); ctx.stroke(); }
+      drawCircleShape(ctx, cx-20, cy+50, 15); ctx.stroke();
+      ctx.beginPath(); ctx.moveTo(cx-20,cy+35); ctx.lineTo(cx-20,cy+20); ctx.stroke();
+      break;
+    case 14: // Temperance — angel + cups + water
+      ctx.beginPath(); ctx.arc(cx, cy-40, 20, 0, Math.PI*2); ctx.stroke();
+      ctx.beginPath(); ctx.moveTo(cx,cy-20); ctx.lineTo(cx,cy+30); ctx.stroke();
+      drawTriangle(ctx, cx, cy-60, 12, 0); ctx.fill();
+      drawCupShape(ctx, cx-45, cy+50, 22); ctx.stroke();
+      drawCupShape(ctx, cx+45, cy+50, 22); ctx.stroke();
+      ctx.beginPath(); ctx.moveTo(cx-30,cy+50); ctx.quadraticCurveTo(cx,cy+20,cx+30,cy+50); ctx.stroke();
+      break;
+    case 15: // The Devil — pentagram + horns + chains
+      drawStar(ctx, cx, cy-10, 50, 20, 5); ctx.stroke();
+      drawCircleShape(ctx, cx, cy-10, 55); ctx.stroke();
+      for (let s = -1; s <= 1; s += 2) {
+        ctx.beginPath(); ctx.moveTo(cx+s*30,cy-65); ctx.quadraticCurveTo(cx+s*40,cy-90,cx+s*25,cy-80); ctx.stroke();
+      }
+      for (let s = -1; s <= 1; s += 2) {
+        ctx.beginPath(); ctx.ellipse(cx+s*45, cy+50, 10, 20, 0, 0, Math.PI*2); ctx.stroke();
+      }
+      break;
+    case 16: // The Tower — tower + lightning + falling figures
+      ctx.strokeRect(cx-25, cy-80, 50, 160);
+      ctx.beginPath(); ctx.moveTo(cx-25,cy-80); ctx.lineTo(cx,cy-100); ctx.lineTo(cx+25,cy-80); ctx.stroke();
+      ctx.strokeRect(cx-10, cy-50, 20, 25); ctx.strokeRect(cx-10, cy-10, 20, 25);
+      ctx.beginPath(); ctx.moveTo(cx+60,cy-100); ctx.lineTo(cx+10,cy-40); ctx.lineTo(cx+50,cy-30); ctx.lineTo(cx,cy+30); ctx.stroke();
+      for (let s = -1; s <= 1; s += 2) {
+        ctx.beginPath(); ctx.arc(cx+s*35, cy+60, 8, 0, Math.PI*2); ctx.stroke();
+        ctx.beginPath(); ctx.moveTo(cx+s*35,cy+68); ctx.lineTo(cx+s*35,cy+85); ctx.stroke();
+      }
+      break;
+    case 17: // The Star — large star + water + figure
+      drawStar(ctx, cx, cy-50, 45, 20, 8); ctx.stroke();
+      for (let i = 0; i < 5; i++) {
+        const sx = cx - 60 + i * 30, sy = cy - 50 - 30 - Math.sin(i*1.3)*20;
+        drawStar(ctx, sx, sy, 8, 3, 4); ctx.fill();
+      }
+      ctx.beginPath(); ctx.moveTo(cx-50,cy+50); ctx.quadraticCurveTo(cx,cy+30,cx+50,cy+50); ctx.stroke();
+      for (let i = 0; i < 7; i++) { const wx = cx-45+i*15; ctx.beginPath(); ctx.moveTo(wx,cy+50); ctx.quadraticCurveTo(wx,cy+75,wx-5,cy+80); ctx.stroke(); }
+      break;
+    case 18: // The Moon — moon + wolf + crayfish + path
+      drawCrescent(ctx, cx, cy-55, 40); ctx.stroke();
+      ctx.beginPath(); ctx.arc(cx-55, cy+20, 14, 0, Math.PI*2); ctx.stroke();
+      ctx.beginPath(); ctx.moveTo(cx-55,cy+34); ctx.lineTo(cx-55,cy+55); ctx.moveTo(cx-55,cy+42); ctx.lineTo(cx-65,cy+50); ctx.moveTo(cx-55,cy+42); ctx.lineTo(cx-45,cy+50); ctx.stroke();
+      ctx.beginPath(); ctx.arc(cx+50, cy+55, 12, 0, Math.PI*2); ctx.stroke();
+      ctx.beginPath(); ctx.moveTo(cx-30,cy+80); ctx.quadraticCurveTo(cx,cy+60,cx+30,cy+80); ctx.stroke();
+      break;
+    case 19: // The Sun — sun + flowers + child
+      drawCircleShape(ctx, cx, cy-40, 40); ctx.stroke(); drawCircleShape(ctx, cx, cy-40, 25); ctx.fill();
+      for (let i = 0; i < 12; i++) { const a = i*Math.PI/6; ctx.beginPath(); ctx.moveTo(cx+Math.cos(a)*40,cy-40+Math.sin(a)*40); ctx.lineTo(cx+Math.cos(a)*58,cy-40+Math.sin(a)*58); ctx.stroke(); }
+      for (let i = -1; i <= 1; i++) { drawStar(ctx, cx+i*50, cy+50, 12, 5, 6); ctx.stroke(); }
+      ctx.beginPath(); ctx.arc(cx, cy+50, 10, 0, Math.PI*2); ctx.stroke();
+      break;
+    case 20: // Judgement — trumpet + angel + rising figures
+      ctx.beginPath(); ctx.moveTo(cx+20,cy-80); ctx.lineTo(cx+50,cy-50); ctx.lineTo(cx+20,cy-50); ctx.closePath(); ctx.stroke();
+      for (let s = -1; s <= 1; s++) {
+        ctx.beginPath(); ctx.arc(cx+s*35, cy+10, 12, 0, Math.PI*2); ctx.stroke();
+        ctx.beginPath(); ctx.moveTo(cx+s*35,cy+22); ctx.lineTo(cx+s*35,cy+50); ctx.stroke();
+        ctx.beginPath(); ctx.moveTo(cx+s*35,cy+32); ctx.lineTo(cx+s*20,cy+45); ctx.stroke();
+        ctx.beginPath(); ctx.moveTo(cx+s*35,cy+32); ctx.lineTo(cx+s*50,cy+45); ctx.stroke();
+      }
+      drawCross(ctx, cx, cy-20, 15, 6); ctx.stroke();
+      break;
+    case 21: // The World — wreath + figure + creatures
+      drawCircleShape(ctx, cx, cy, 60); ctx.stroke(); drawCircleShape(ctx, cx, cy, 50); ctx.stroke();
+      for (let i = 0; i < 4; i++) { const a = i*Math.PI/2+Math.PI/4; drawStar(ctx, cx+Math.cos(a)*55, cy+Math.sin(a)*55, 10, 4, 4); ctx.fill(); }
+      ctx.beginPath(); ctx.arc(cx, cy, 14, 0, Math.PI*2); ctx.stroke();
+      ctx.beginPath(); ctx.moveTo(cx,cy+14); ctx.lineTo(cx,cy-14); ctx.stroke();
+      ctx.beginPath(); ctx.moveTo(cx-14,cy); ctx.lineTo(cx+14,cy); ctx.stroke();
+      break;
+  }
+  ctx.restore();
+}
+
+function drawCupShape(ctx, cx, cy, size) {
+  size = Math.max(2, size);
+  ctx.beginPath();
+  ctx.moveTo(cx-size, cy-size*0.6);
+  ctx.quadraticCurveTo(cx-size*1.1, cy+size*0.5, cx-size*0.3, cy+size*0.6);
+  ctx.lineTo(cx+size*0.3, cy+size*0.6);
+  ctx.quadraticCurveTo(cx+size*1.1, cy+size*0.5, cx+size, cy-size*0.6);
+  ctx.closePath();
+}
+
+/* ============================================================
+   TEXTURE GENERATION
+   ============================================================ */
+function createCardBackTexture() {
+  const c = document.createElement('canvas'); c.width = 512; c.height = 768;
+  const x = c.getContext('2d');
+  // Deep indigo base
+  const bg = x.createLinearGradient(0,0,0,768);
+  bg.addColorStop(0, '#0e0525'); bg.addColorStop(0.5, '#150835'); bg.addColorStop(1, '#0e0525');
+  x.fillStyle = bg; x.fillRect(0,0,512,768);
+  // Outer gold border
+  x.strokeStyle = '#d4a853'; x.lineWidth = 2.5;
+  x.strokeRect(14,14,484,740);
+  x.lineWidth = 1;
+  x.strokeRect(22,22,468,724);
+  // Corner ornaments
+  const corners = [[30,30,1,1],[482,30,-1,1],[30,738,1,-1],[482,738,-1,-1]];
+  corners.forEach(([cx,cy,sx,sy]) => {
+    x.save(); x.translate(cx,cy); x.scale(sx,sy);
+    x.strokeStyle = '#d4a853'; x.lineWidth = 1.5;
+    x.beginPath(); x.moveTo(0,30); x.quadraticCurveTo(0,0,30,0); x.stroke();
+    x.beginPath(); x.moveTo(5,25); x.quadraticCurveTo(5,5,25,5); x.stroke();
+    drawStar(x, 10, 10, 5, 2, 4); x.fillStyle='#d4a853'; x.fill();
+    x.restore();
+  });
+  // Central celestial mandala
+  const cx = 256, cy = 384;
+  x.strokeStyle = '#d4a853'; x.lineWidth = 1;
+  drawCircleShape(x, cx, cy, 100); x.stroke();
+  drawCircleShape(x, cx, cy, 80); x.stroke();
+  drawCircleShape(x, cx, cy, 60); x.stroke();
+  drawStar(x, cx, cy, 55, 25, 8); x.stroke();
+  drawStar(x, cx, cy, 35, 15, 6); x.stroke();
+  drawCrescent(x, cx, cy, 28); x.fillStyle = '#d4a853'; x.fill();
+  // Small stars scattered
+  x.fillStyle = '#d4a853';
+  const starPositions = [[80,100],[430,120],[90,650],[420,640],[150,200],[360,580],[256,150],[256,620],[100,384],[412,384]];
+  starPositions.forEach(([sx,sy]) => { drawStar(x, sx, sy, 5, 2, 4); x.fill(); });
+  // Fine radial lines
+  x.strokeStyle = 'rgba(212,168,83,0.15)'; x.lineWidth = 0.5;
+  for (let i = 0; i < 24; i++) {
+    const a = i * Math.PI / 12;
+    x.beginPath(); x.moveTo(cx+Math.cos(a)*30,cy+Math.sin(a)*30);
+    x.lineTo(cx+Math.cos(a)*110,cy+Math.sin(a)*110); x.stroke();
+  }
+  return new THREE.CanvasTexture(c);
+}
+
+function createCardFrontTexture(card) {
+  const c = document.createElement('canvas'); c.width = 512; c.height = 768;
+  const x = c.getContext('2d');
+  // Parchment base
+  const bg = x.createLinearGradient(0,0,0,768);
+  bg.addColorStop(0, '#f7ecd4'); bg.addColorStop(0.3, '#f2e2c4'); bg.addColorStop(0.7, '#f0ddb8'); bg.addColorStop(1, '#e8d0a8');
+  x.fillStyle = bg; x.fillRect(0,0,512,768);
+  // Subtle noise texture
+  x.globalAlpha = 0.03;
+  for (let i = 0; i < 3000; i++) {
+    x.fillStyle = Math.random() > 0.5 ? '#000000' : '#8B7355';
+    x.fillRect(Math.random()*512, Math.random()*768, 1, 1);
+  }
+  x.globalAlpha = 1;
+  // Border
+  x.strokeStyle = '#8B6914'; x.lineWidth = 2;
+  x.strokeRect(12,12,488,744);
+  x.strokeStyle = '#a07828'; x.lineWidth = 1;
+  x.strokeRect(20,20,472,728);
+  // Inner decorative line
+  x.strokeStyle = 'rgba(139,105,20,0.3)'; x.lineWidth = 0.5;
+  x.strokeRect(30,30,452,708);
+  // Numerals at top
+  x.font = '900 32px Cinzel, serif'; x.fillStyle = '#2d1b4e'; x.textAlign = 'center';
+  x.fillText(card.numeral, 256, 68);
+  // Decorative line under numeral
+  x.strokeStyle = card.accent; x.lineWidth = 1;
+  x.beginPath(); x.moveTo(200,80); x.lineTo(312,80); x.stroke();
+  // Card name at bottom
+  x.font = '700 22px Cinzel, serif'; x.fillStyle = '#2d1b4e';
+  x.fillText(card.name.toUpperCase(), 256, 728);
+  // Decorative line above name
+  x.strokeStyle = card.accent; x.lineWidth = 1;
+  x.beginPath(); x.moveTo(180,708); x.lineTo(332,708); x.stroke();
+  // Central symbol
+  drawCardSymbol(x, card.id, 256, 390);
+  return new THREE.CanvasTexture(c);
+}
+
+function createGlowTexture() {
+  const c = document.createElement('canvas'); c.width = 128; c.height = 192;
+  const x = c.getContext('2d');
+  const g = x.createRadialGradient(64,96,0,64,96,80);
+  g.addColorStop(0, 'rgba(123,47,190,0.6)');
+  g.addColorStop(0.4, 'rgba(123,47,190,0.2)');
+  g.addColorStop(1, 'rgba(123,47,190,0)');
+  x.fillStyle = g; x.fillRect(0,0,128,192);
+  return new THREE.CanvasTexture(c);
+}
+
+function createParticleTexture(color) {
+  const c = document.createElement('canvas'); c.width = 64; c.height = 64;
+  const x = c.getContext('2d');
+  const g = x.createRadialGradient(32,32,0,32,32,32);
+  g.addColorStop(0, color || 'rgba(255,255,255,1)');
+  g.addColorStop(0.3, color ? color.replace('1)', '0.5)') : 'rgba(255,255,255,0.5)');
+  g.addColorStop(1, 'rgba(0,0,0,0)');
+  x.fillStyle = g; x.fillRect(0,0,64,64);
+  return new THREE.CanvasTexture(c);
+}
+
+function createNebulaTexture() {
+  const c = document.createElement('canvas'); c.width = 512; c.height = 512;
+  const x = c.getContext('2d');
+  const g = x.createRadialGradient(256,256,0,256,256,256);
+  g.addColorStop(0, 'rgba(100,40,160,0.4)');
+  g.addColorStop(0.3, 'rgba(60,20,120,0.2)');
+  g.addColorStop(0.6, 'rgba(30,10,80,0.08)');
+  g.addColorStop(1, 'rgba(0,0,0,0)');
+  x.fillStyle = g; x.fillRect(0,0,512,512);
+  // Secondary glow
+  const g2 = x.createRadialGradient(200,220,0,200,220,150);
+  g2.addColorStop(0, 'rgba(140,80,200,0.15)');
+  g2.addColorStop(1, 'rgba(0,0,0,0)');
+  x.fillStyle = g2; x.fillRect(0,0,512,512);
+  return new THREE.CanvasTexture(c);
+}
+
+/* ============================================================
+   THREE.JS SCENE SETUP
+   ============================================================ */
+const canvas = document.getElementById('three-canvas');
+const renderer = new THREE.WebGLRenderer({ canvas, antialias: true, alpha: false });
+renderer.setSize(window.innerWidth, window.innerHeight);
+renderer.setPixelRatio(Math.min(window.devicePixelRatio, 2));
+renderer.toneMapping = THREE.ACESFilmicToneMapping;
+renderer.toneMappingExposure = 1.0;
+
+const scene = new THREE.Scene();
+scene.background = new THREE.Color('#06010f');
+scene.fog = new THREE.FogExp2('#06010f', 0.035);
+
+const camera = new THREE.PerspectiveCamera(50, window.innerWidth / window.innerHeight, 0.1, 200);
+camera.position.set(0, 1.2, 5.5);
+camera.lookAt(0, 0, 0);
+
+// Camera target for parallax
+const cameraTarget = new THREE.Vector3(0, 1.2, 5.5);
+const cameraLookTarget = new THREE.Vector3(0, 0, 0);
+
+// Lighting
+const ambientLight = new THREE.AmbientLight('#1a1040', 0.8);
+scene.add(ambientLight);
+
+const mainLight = new THREE.DirectionalLight('#ffe4c4', 0.6);
+mainLight.position.set(3, 5, 4);
+scene.add(mainLight);
+
+const pointLight1 = new THREE.PointLight('#7b2fbe', 1.5, 15);
+pointLight1.position.set(0, 0, -2);
+scene.add(pointLight1);
+
+const pointLight2 = new THREE.PointLight('#d4a853', 0.8, 12);
+pointLight2.position.set(2, 3, 3);
+scene.add(pointLight2);
+
+/* ============================================================
+   STARFIELD BACKGROUND
+   ============================================================ */
+const starCount = 2500;
+const starGeom = new THREE.BufferGeometry();
+const starPos = new Float32Array(starCount * 3);
+const starSizes = new Float32Array(starCount);
+for (let i = 0; i < starCount; i++) {
+  const theta = Math.random() * Math.PI * 2;
+  const phi = Math.acos(2 * Math.random() - 1);
+  const r = 40 + Math.random() * 60;
+  starPos[i*3]   = r * Math.sin(phi) * Math.cos(theta);
+  starPos[i*3+1] = r * Math.sin(phi) * Math.sin(theta);
+  starPos[i*3+2] = r * Math.cos(phi);
+  starSizes[i] = 0.3 + Math.random() * 1.2;
+}
+starGeom.setAttribute('position', new THREE.BufferAttribute(starPos, 3));
+starGeom.setAttribute('size', new THREE.BufferAttribute(starSizes, 1));
+const starMat = new THREE.PointsMaterial({ color: '#c8c0e0', size: 0.15, sizeAttenuation: true, transparent: true, opacity: 0.7 });
+const stars = new THREE.Points(starGeom, starMat);
+scene.add(stars);
+
+/* ============================================================
+   AURORA GLOW PLANES (background atmosphere)
+   ============================================================ */
+function createAuroraPlane(color, pos, rot, scale) {
+  const geom = new THREE.PlaneGeometry(40, 15, 32, 16);
+  const mat = new THREE.MeshBasicMaterial({ color, transparent: true, opacity: 0.04, side: THREE.DoubleSide, depthWrite: false, blending: THREE.AdditiveBlending });
+  const mesh = new THREE.Mesh(geom, mat);
+  mesh.position.set(...pos);
+  mesh.rotation.set(...rot);
+  mesh.scale.set(...scale);
+  // Animate vertices slightly
+  const posAttr = geom.attributes.position;
+  const origY = new Float32Array(posAttr.count);
+  for (let i = 0; i < posAttr.count; i++) origY[i] = posAttr.getY(i);
+  mesh.userData = { origY, posAttr };
+  scene.add(mesh);
+  return mesh;
+}
+const aurora1 = createAuroraPlane('#4a1a8a', [0, 15, -50], [0.3, 0, 0.1], [1.5, 1, 1]);
+const aurora2 = createAuroraPlane('#1a3a8a', [-10, 18, -55], [-0.2, 0.5, 0], [1.2, 0.8, 1]);
+const aurora3 = createAuroraPlane('#6a2a5a', [8, 12, -45], [0.1, -0.3, 0.2], [1, 1.2, 1]);
+
+/* ============================================================
+   NEBULA AURA (behind deck)
+   ============================================================ */
+const nebulaTex = createNebulaTexture();
+const nebulaMat = new THREE.SpriteMaterial({ map: nebulaTex, transparent: true, opacity: 0.6, blending: THREE.AdditiveBlending, depthWrite: false });
+const nebula = new THREE.Sprite(nebulaMat);
+nebula.scale.set(8, 8, 1);
+nebula.position.set(0, 0, -1.5);
+scene.add(nebula);
+
+/* ============================================================
+   MYSTIC PARTICLES (deep violet + silver cosmic dust)
+   ============================================================ */
+const mysticCount = 600;
+const mysticGeom = new THREE.BufferGeometry();
+const mysticPos = new Float32Array(mysticCount * 3);
+const mysticVel = new Float32Array(mysticCount * 3);
+for (let i = 0; i < mysticCount; i++) {
+  mysticPos[i*3]   = (Math.random() - 0.5) * 20;
+  mysticPos[i*3+1] = (Math.random() - 0.5) * 14;
+  mysticPos[i*3+2] = (Math.random() - 0.5) * 16;
+  mysticVel[i*3]   = (Math.random() - 0.5) * 0.003;
+  mysticVel[i*3+1] = (Math.random() - 0.5) * 0.002;
+  mysticVel[i*3+2] = (Math.random() - 0.5) * 0.003;
+}
+mysticGeom.setAttribute('position', new THREE.BufferAttribute(mysticPos, 3));
+const mysticTex = createParticleTexture('rgba(160,120,220,1)');
+const mysticMat = new THREE.PointsMaterial({ map: mysticTex, size: 0.2, sizeAttenuation: true, transparent: true, opacity: 0.5, blending: THREE.AdditiveBlending, depthWrite: false });
+const mysticParticles = new THREE.Points(mysticGeom, mysticMat);
+scene.add(mysticParticles);
+
+// Silver particles
+const silverCount = 300;
+const silverGeom = new THREE.BufferGeometry();
+const silverPos = new Float32Array(silverCount * 3);
+const silverVel = new Float32Array(silverCount * 3);
+for (let i = 0; i < silverCount; i++) {
+  silverPos[i*3]   = (Math.random() - 0.5) * 18;
+  silverPos[i*3+1] = (Math.random() - 0.5) * 12;
+  silverPos[i*3+2] = (Math.random() - 0.5) * 14;
+  silverVel[i*3]   = (Math.random() - 0.5) * 0.002;
+  silverVel[i*3+1] = (Math.random() - 0.5) * 0.001;
+  silverVel[i*3+2] = (Math.random() - 0.5) * 0.002;
+}
+silverGeom.setAttribute('position', new THREE.BufferAttribute(silverPos, 3));
+const silverTex = createParticleTexture('rgba(200,200,220,1)');
+const silverMat = new THREE.PointsMaterial({ map: silverTex, size: 0.12, sizeAttenuation: true, transparent: true, opacity: 0.35, blending: THREE.AdditiveBlending, depthWrite: false });
+const silverParticles = new THREE.Points(silverGeom, silverMat);
+scene.add(silverParticles);
+
+/* ============================================================
+   GOLDEN EMBERS (rising upward)
+   ============================================================ */
+const emberCount = 120;
+const emberGeom = new THREE.BufferGeometry();
+const emberPos = new Float32Array(emberCount * 3);
+const emberSpeeds = new Float32Array(emberCount);
+for (let i = 0; i < emberCount; i++) {
+  emberPos[i*3]   = (Math.random() - 0.5) * 8;
+  emberPos[i*3+1] = Math.random() * 10 - 5;
+  emberPos[i*3+2] = (Math.random() - 0.5) * 6;
+  emberSpeeds[i] = 0.005 + Math.random() * 0.015;
+}
+emberGeom.setAttribute('position', new THREE.BufferAttribute(emberPos, 3));
+const emberTex = createParticleTexture('rgba(255,200,80,1)');
+const emberMat = new THREE.PointsMaterial({ map: emberTex, size: 0.15, sizeAttenuation: true, transparent: true, opacity: 0.6, blending: THREE.AdditiveBlending, depthWrite: false });
+const embers = new THREE.Points(emberGeom, emberMat);
+scene.add(embers);
+
+/* ============================================================
+   CARD CREATION — 22 Major Arcana
+   ============================================================ */
+// Shuffle deck for this session
+const deckOrder = [...Array(22).keys()];
+for (let i = deckOrder.length - 1; i > 0; i--) {
+  const j = Math.floor(Math.random() * (i + 1));
+  [deckOrder[i], deckOrder[j]] = [deckOrder[j], deckOrder[i]];
+}
+
+const backTexture = createCardBackTexture();
+const glowTexture = createGlowTexture();
+const cardWidth = 1.2, cardHeight = 2.0, cardDepth = 0.015;
+const cardGeom = new THREE.BoxGeometry(cardWidth, cardHeight, cardDepth);
+
+const edgeMat = new THREE.MeshStandardMaterial({ color: '#1a0a3e', roughness: 0.6, metalness: 0.3, emissive: '#2a1050', emissiveIntensity: 0.3 });
+const cards = [];
+
+deckOrder.forEach((cardId, index) => {
+  const cardData = MAJOR_ARCANA[cardId];
+  const frontTexture = createCardFrontTexture(cardData);
+  const frontMat = new THREE.MeshStandardMaterial({ map: frontTexture, roughness: 0.5, metalness: 0.1 });
+  const backMat = new THREE.MeshStandardMaterial({ map: backTexture, roughness: 0.4, metalness: 0.15, emissive: '#1a0840', emissiveIntensity: 0.15 });
+
+  const materials = [edgeMat, edgeMat, edgeMat, edgeMat, frontMat, backMat];
+  const mesh = new THREE.Mesh(cardGeom, materials);
+
+  // Glow plane behind card
+  const glowMat = new THREE.SpriteMaterial({ map: glowTexture, transparent: true, opacity: 0.25, blending: THREE.AdditiveBlending, depthWrite: false });
+  const glow = new THREE.Sprite(glowMat);
+  glow.scale.set(1.8, 2.8, 1);
+  glow.position.z = -0.02;
+  mesh.add(glow);
+
+  // Card state
+  mesh.userData = {
+    cardId, cardData, index,
+    // Current transforms
+    pos: new THREE.Vector3(0, index * 0.004, 0),
+    rot: new THREE.Euler(0, 0, 0),
+    scl: new THREE.Vector3(1, 1, 1),
+    opa: 1.0,
+    glowOpa: 0.25,
+    // Target transforms
+    tPos: new THREE.Vector3(0, index * 0.004, 0),
+    tRot: new THREE.Euler(0, 0, 0),
+    tScl: new THREE.Vector3(1, 1, 1),
+    tOpa: 1.0,
+    tGlowOpa: 0.25,
+    highlighted: false
+  };
+
+  mesh.position.copy(mesh.userData.pos);
+  scene.add(mesh);
+  cards.push(mesh);
+});
+
+/* ============================================================
+   STATE MACHINE
+   ============================================================ */
+const STATE = { DECK: 'deck', WHEEL: 'wheel', SELECTED: 'selected', TRANSITIONING: 'transitioning' };
+let currentState = STATE.DECK;
+let wheelRotation = 0;
+let wheelSpeed = 0.003;
+let selectedIndex = -1;
+let focusedIndex = -1;
+let transitionTimer = 0;
+let deckBaseRotation = 0;
+
+function setDeckTargets() {
+  cards.forEach((card, i) => {
+    const ud = card.userData;
+    ud.tPos.set(0, i * 0.004 - (cards.length * 0.002), 0);
+    ud.tRot.set(0, 0, 0);
+    ud.tScl.set(1, 1, 1);
+    ud.tOpa = 1.0;
+    ud.tGlowOpa = 0.25;
+    ud.highlighted = false;
+  });
+}
+
+function setWheelTargets() {
+  const radius = 3.2;
+  cards.forEach((card, i) => {
+    const angle = (i / 22) * Math.PI * 2 + wheelRotation;
+    const x = Math.sin(angle) * radius;
+    const z = Math.cos(angle) * radius;
+    card.userData.tPos.set(x, 0, z);
+    card.userData.tRot.set(0, Math.atan2(x, z), 0);
+    card.userData.tScl.set(1, 1, 1);
+    card.userData.tOpa = 1.0;
+    card.userData.tGlowOpa = 0.2;
+  });
+  updateFocusedCard();
+}
+
+function setSelectedTargets(idx) {
+  cards.forEach((card, i) => {
+    if (i === idx) {
+      card.userData.tPos.set(-0.8, 0, 2.5);
+      card.userData.tRot.set(0, 0, 0);
+      card.userData.tScl.set(1.35, 1.35, 1);
+      card.userData.tOpa = 1.0;
+      card.userData.tGlowOpa = 0.7;
+    } else {
+      card.userData.tPos.set((i - idx) * 0.3, 0, -6);
+      card.userData.tRot.set(0, 0, 0);
+      card.userData.tScl.set(0.5, 0.5, 1);
+      card.userData.tOpa = 0.1;
+      card.userData.tGlowOpa = 0.0;
+    }
+  });
+}
+
+function updateFocusedCard() {
+  // Find card closest to the "front" of the wheel (angle ~= 0, i.e., +Z direction)
+  let bestIdx = 0, bestDot = -Infinity;
+  cards.forEach((card, i) => {
+    const p = card.userData.tPos;
+    const dot = p.z; // closer to +Z = more "in front"
+    if (dot > bestDot) { bestDot = dot; bestIdx = i; }
+  });
+  focusedIndex = bestIdx;
+  cards.forEach((card, i) => {
+    card.userData.highlighted = (i === focusedIndex);
+    card.userData.tGlowOpa = (i === focusedIndex) ? 0.5 : 0.15;
+  });
+}
+
+// Initialize deck positions
+setDeckTargets();
+
+/* ============================================================
+   MEDIAPIPE HAND TRACKING + GESTURE RECOGNITION
+   ============================================================ */
+const statusDot = document.getElementById('status-dot');
+const statusText = document.getElementById('status-text');
+const instructionsEl = document.getElementById('instructions');
+const handCanvas = document.getElementById('hand-canvas');
+const handCtx = handCanvas.getContext('2d');
+handCanvas.width = 200; handCanvas.height = 150;
+
+let handDetected = false;
+let handX = 0.5, handY = 0.5; // normalized 0-1
+let handHistory = []; // for swipe detection
+let gestureCooldown = 0;
+let lastGestureTime = 0;
+let openHandCooldown = 0;
+
+function isFingerExtended(landmarks, tipIdx, pipIdx) {
+  // Finger is extended if tip is above (lower y) the PIP joint
+  return landmarks[tipIdx].y < landmarks[pipIdx].y;
+}
+
+function isFist(landmarks) {
+  // All four fingers curled (tips below PIPs)
+  return !isFingerExtended(landmarks, 8, 6) &&
+         !isFingerExtended(landmarks, 12, 10) &&
+         !isFingerExtended(landmarks, 16, 14) &&
+         !isFingerExtended(landmarks, 20, 18);
+}
+
+function isOpenHand(landmarks) {
+  return isFingerExtended(landmarks, 8, 6) &&
+         isFingerExtended(landmarks, 12, 10) &&
+         isFingerExtended(landmarks, 16, 14) &&
+         isFingerExtended(landmarks, 20, 18);
+}
+
+function detectSwipeLeft() {
+  if (handHistory.length < 6) return false;
+  const recent = handHistory.slice(-6);
+  const dx = recent[recent.length-1].x - recent[0].x;
+  // dx > 0 in screen coords means hand moved RIGHT on screen, but webcam is mirrored
+  // So dx > 0 in webcam coords = hand moved LEFT in real world
+  // We want swipe left (real world) = dx > 0 in webcam coords
+  return dx > 0.12 && Math.abs(recent[recent.length-1].y - recent[0].y) < 0.08;
+}
+
+function onHandResults(results) {
+  // Draw hand preview
+  handCtx.clearRect(0, 0, 200, 150);
+  handCtx.fillStyle = 'rgba(10,6,24,0.6)';
+  handCtx.fillRect(0, 0, 200, 150);
+
+  if (results.multiHandLandmarks && results.multiHandLandmarks.length > 0) {
+    const lm = results.multiHandLandmarks[0];
+    handDetected = true;
+    statusDot.className = 'tracking';
+    statusText.textContent = 'Hand detected';
+
+    // Track palm center (landmark 9 = middle finger MCP)
+    handX = lm[9].x;
+    handY = lm[9].y;
+
+    // Add to history
+    handHistory.push({ x: handX, y: handY, t: performance.now() });
+    if (handHistory.length > 20) handHistory.shift();
+
+    // Draw landmarks on preview
+    handCtx.fillStyle = '#d4a853';
+    handCtx.strokeStyle = 'rgba(123,47,190,0.6)';
+    handCtx.lineWidth = 1.5;
+    const connections = [[0,1],[1,2],[2,3],[3,4],[0,5],[5,6],[6,7],[7,8],[5,9],[9,10],[10,11],[11,12],[9,13],[13,14],[14,15],[15,16],[13,17],[17,18],[18,19],[19,20],[0,17]];
+    connections.forEach(([a,b]) => {
+      handCtx.beginPath();
+      handCtx.moveTo(lm[a].x * 200, lm[a].y * 150);
+      handCtx.lineTo(lm[b].x * 200, lm[b].y * 150);
+      handCtx.stroke();
+    });
+    lm.forEach(p => {
+      handCtx.beginPath();
+      handCtx.arc(p.x * 200, p.y * 150, 3, 0, Math.PI * 2);
+      handCtx.fill();
+    });
+
+    // Gesture detection with cooldown
+    const now = performance.now();
+    if (now - lastGestureTime > 1200) {
+      if (currentState === STATE.DECK && detectSwipeLeft()) {
+        lastGestureTime = now;
+        transitionToWheel();
+      } else if (currentState === STATE.WHEEL && isFist(lm)) {
+        lastGestureTime = now;
+        transitionToSelected(focusedIndex);
+      } else if (currentState === STATE.SELECTED && isOpenHand(lm)) {
+        if (openHandCooldown <= 0) {
+          openHandCooldown = 30; // frames before allowing reset
+        } else if (openHandCooldown > 15) {
+          lastGestureTime = now;
+          transitionToDeck();
+          openHandCooldown = 0;
+        }
+      }
+    }
+  } else {
+    handDetected = false;
+    statusDot.className = 'active';
+    statusText.textContent = 'Camera active — show your hand';
+    handHistory = [];
+  }
+}
+
+function transitionToWheel() {
+  if (currentState !== STATE.DECK) return;
+  currentState = STATE.TRANSITIONING;
+  wheelRotation = 0;
+  setWheelTargets();
+  instructionsEl.textContent = 'Move your hand to browse. Close your fist to select.';
+  setTimeout(() => { currentState = STATE.WHEEL; }, 400);
+}
+
+function transitionToSelected(idx) {
+  if (currentState !== STATE.WHEEL || idx < 0) return;
+  currentState = STATE.TRANSITIONING;
+  selectedIndex = idx;
+  setSelectedTargets(idx);
+  showCardInfo(MAJOR_ARCANA[cards[idx].userData.cardId]);
+  instructionsEl.classList.add('hidden');
+  setTimeout(() => { currentState = STATE.SELECTED; }, 500);
+}
+
+function transitionToDeck() {
+  if (currentState !== STATE.SELECTED) return;
+  currentState = STATE.TRANSITIONING;
+  selectedIndex = -1;
+  hideCardInfo();
+  setDeckTargets();
+  instructionsEl.textContent = 'Swipe left to reveal the cards';
+  instructionsEl.classList.remove('hidden');
+  setTimeout(() => { currentState = STATE.DECK; }, 500);
+}
+
+function showCardInfo(card) {
+  document.getElementById('info-numeral').textContent = card.numeral;
+  document.getElementById('info-name').textContent = card.name;
+  document.getElementById('info-meaning').textContent = card.meaning;
+  document.getElementById('info-keywords').textContent = card.keywords;
+  document.getElementById('card-info').classList.add('visible');
+}
+
+function hideCardInfo() {
+  document.getElementById('card-info').classList.remove('visible');
+}
+
+/* ============================================================
+   INITIALIZE MEDIAPIPE
+   ============================================================ */
+async function initMediaPipe() {
+  try {
+    if (typeof Hands === 'undefined') throw new Error('MediaPipe not loaded');
+    const hands = new Hands({
+      locateFile: (file) => `https://cdn.jsdelivr.net/npm/@mediapipe/hands/${file}`
+    });
+    hands.setOptions({
+      maxNumHands: 1,
+      modelComplexity: 1,
+      minDetectionConfidence: 0.7,
+      minTrackingConfidence: 0.5
+    });
+    hands.onResults(onHandResults);
+
+    const video = document.getElementById('webcam');
+    const mpCamera = new Camera(video, {
+      onFrame: async () => { await hands.send({ image: video }); },
+      width: 640,
+      height: 480
+    });
+    await mpCamera.start();
+    statusDot.className = 'active';
+    statusText.textContent = 'Camera active — show your hand';
+    instructionsEl.textContent = 'Swipe your hand left to reveal the cards';
+  } catch (e) {
+    console.warn('MediaPipe init failed:', e);
+    statusText.textContent = 'Camera unavailable — use mouse fallback';
+    instructionsEl.textContent = 'Click and drag to interact. Click a card to select.';
+    enableMouseFallback();
+  }
+}
+
+/* ============================================================
+   MOUSE FALLBACK (if camera unavailable)
+   ============================================================ */
+let mouseDown = false;
+let mouseHistory = [];
+
+function enableMouseFallback() {
+  canvas.addEventListener('mousedown', (e) => {
+    mouseDown = true;
+    mouseHistory = [{ x: e.clientX / window.innerWidth, y: e.clientY / window.innerHeight, t: performance.now() }];
+  });
+  canvas.addEventListener('mousemove', (e) => {
+    handX = e.clientX / window.innerWidth;
+    handY = e.clientY / window.innerHeight;
+    handDetected = true;
+    statusDot.className = 'tracking';
+    if (mouseDown) {
+      mouseHistory.push({ x: handX, y: handY, t: performance.now() });
+      if (mouseHistory.length > 20) mouseHistory.shift();
+    }
+  });
+  canvas.addEventListener('mouseup', (e) => {
+    const now = performance.now();
+    if (now - lastGestureTime > 800) {
+      if (currentState === STATE.DECK && mouseHistory.length >= 4) {
+        const dx = mouseHistory[mouseHistory.length-1].x - mouseHistory[0].x;
+        if (Math.abs(dx) > 0.1) {
+          lastGestureTime = now;
+          transitionToWheel();
+        }
+      } else if (currentState === STATE.WHEEL) {
+        lastGestureTime = now;
+        transitionToSelected(focusedIndex);
+      } else if (currentState === STATE.SELECTED) {
+        lastGestureTime = now;
+        transitionToDeck();
+      }
+    }
+    mouseDown = false;
+    mouseHistory = [];
+  });
+  canvas.addEventListener('mouseleave', () => {
+    handDetected = false;
+    mouseDown = false;
+    mouseHistory = [];
+    statusDot.className = 'active';
+  });
+}
+
+/* ============================================================
+   ANIMATION LOOP
+   ============================================================ */
+const clock = new THREE.Clock();
+let elapsed = 0;
+
+function animate() {
+  requestAnimationFrame(animate);
+  const dt = clock.getDelta();
+  elapsed += dt;
+
+  // Update open hand cooldown
+  if (openHandCooldown > 0) openHandCooldown -= 1;
+
+  // ---- Camera parallax from hand position ----
+  if (handDetected) {
+    // Mirror X: hand right = camera left
+    const targetCamX = -(handX - 0.5) * 3.0;
+    const targetCamY = 1.2 - (handY - 0.5) * 2.0;
+    cameraTarget.x += (targetCamX - cameraTarget.x) * 0.04;
+    cameraTarget.y += (targetCamY - cameraTarget.y) * 0.04;
+  } else {
+    cameraTarget.x += (0 - cameraTarget.x) * 0.02;
+    cameraTarget.y += (1.2 - cameraTarget.y) * 0.02;
+  }
+  camera.position.x = cameraTarget.x;
+  camera.position.y = cameraTarget.y;
+  camera.lookAt(cameraLookTarget);
+
+  // ---- State-specific updates ----
+  if (currentState === STATE.DECK) {
+    deckBaseRotation += dt * 0.3;
+    cards.forEach((card, i) => {
+      card.userData.tPos.x = Math.sin(elapsed * 0.5 + i * 0.1) * 0.02;
+      card.userData.tPos.y = i * 0.004 - (cards.length * 0.002) + Math.sin(elapsed * 0.7 + i * 0.15) * 0.01;
+      card.userData.tRot.y = Math.sin(elapsed * 0.3) * 0.08;
+      card.userData.tRot.z = Math.sin(elapsed * 0.4 + i * 0.05) * 0.01;
+    });
+  }
+
+  if (currentState === STATE.WHEEL) {
+    // Hand X influences wheel rotation speed
+    if (handDetected) {
+      const handInfluence = (handX - 0.5) * 0.04;
+      wheelSpeed = 0.003 + handInfluence;
+    } else {
+      wheelSpeed += (0.003 - wheelSpeed) * 0.02;
+    }
+    wheelRotation += wheelSpeed;
+    setWheelTargets();
+
+    // Subtle bob
+    cards.forEach((card, i) => {
+      card.userData.tPos.y = Math.sin(elapsed * 1.5 + i * 0.3) * 0.05;
+    });
+  }
+
+  if (currentState === STATE.SELECTED && selectedIndex >= 0) {
+    // Selected card subtle floating
+    const sc = cards[selectedIndex];
+    sc.userData.tPos.y = Math.sin(elapsed * 1.2) * 0.05;
+    sc.userData.tPos.x = -0.8 + Math.sin(elapsed * 0.8) * 0.03;
+    // Pulse glow
+    sc.userData.tGlowOpa = 0.5 + Math.sin(elapsed * 2) * 0.2;
+  }
+
+  // ---- Lerp all card transforms toward targets ----
+  const lerpSpeed = currentState === STATE.TRANSITIONING ? 0.07 : 0.05;
+  cards.forEach((card) => {
+    const ud = card.userData;
+    ud.pos.lerp(ud.tPos, lerpSpeed);
+    ud.rot.x += (ud.tRot.x - ud.rot.x) * lerpSpeed;
+    ud.rot.y += (ud.tRot.y - ud.rot.y) * lerpSpeed;
+    ud.rot.z += (ud.tRot.z - ud.rot.z) * lerpSpeed;
+    ud.scl.lerp(ud.tScl, lerpSpeed);
+    ud.opa += (ud.tOpa - ud.opa) * lerpSpeed;
+    ud.glowOpa += (ud.tGlowOpa - ud.glowOpa) * lerpSpeed;
+
+    card.position.copy(ud.pos);
+    card.rotation.set(ud.rot.x, ud.rot.y, ud.rot.z);
+    card.scale.copy(ud.scl);
+    card.visible = ud.opa > 0.01;
+
+    // Update material opacity
+    card.material.forEach(mat => { mat.opacity = ud.opa; mat.transparent = true; });
+    // Update glow
+    if (card.children[0]) {
+      card.children[0].material.opacity = ud.glowOpa;
+      // Highlighted card glow brighter and slightly larger
+      const glowScale = ud.highlighted ? 1.1 + Math.sin(elapsed * 3) * 0.05 : 1.0;
+      card.children[0].scale.set(1.8 * glowScale, 2.8 * glowScale, 1);
+    }
+  });
+
+  // ---- Animate mystic particles ----
+  {
+    const pos = mysticGeom.attributes.position;
+    for (let i = 0; i < mysticCount; i++) {
+      pos.array[i*3]   += mysticVel[i*3] + Math.sin(elapsed * 0.5 + i) * 0.0005;
+      pos.array[i*3+1] += mysticVel[i*3+1] + Math.cos(elapsed * 0.3 + i * 0.7) * 0.0003;
+      pos.array[i*3+2] += mysticVel[i*3+2];
+      // Wrap around
+      if (Math.abs(pos.array[i*3]) > 10) mysticVel[i*3] *= -1;
+      if (Math.abs(pos.array[i*3+1]) > 7) mysticVel[i*3+1] *= -1;
+      if (Math.abs(pos.array[i*3+2]) > 8) mysticVel[i*3+2] *= -1;
+    }
+    pos.needsUpdate = true;
+    mysticMat.opacity = 0.4 + Math.sin(elapsed * 0.7) * 0.1;
+  }
+
+  // ---- Animate silver particles ----
+  {
+    const pos = silverGeom.attributes.position;
+    for (let i = 0; i < silverCount; i++) {
+      pos.array[i*3]   += silverVel[i*3] + Math.cos(elapsed * 0.4 + i * 0.5) * 0.0004;
+      pos.array[i*3+1] += silverVel[i*3+1] + Math.sin(elapsed * 0.6 + i * 0.3) * 0.0003;
+      pos.array[i*3+2] += silverVel[i*3+2];
+      if (Math.abs(pos.array[i*3]) > 9) silverVel[i*3] *= -1;
+      if (Math.abs(pos.array[i*3+1]) > 6) silverVel[i*3+1] *= -1;
+      if (Math.abs(pos.array[i*3+2]) > 7) silverVel[i*3+2] *= -1;
+    }
+    pos.needsUpdate = true;
+  }
+
+  // ---- Animate golden embers (rise upward, reset) ----
+  {
+    const pos = emberGeom.attributes.position;
+    for (let i = 0; i < emberCount; i++) {
+      pos.array[i*3+1] += emberSpeeds[i];
+      pos.array[i*3]   += Math.sin(elapsed * 2 + i * 0.8) * 0.002;
+      // Reset when too high
+      if (pos.array[i*3+1] > 6) {
+        pos.array[i*3]   = (Math.random() - 0.5) * 8;
+        pos.array[i*3+1] = -5;
+        pos.array[i*3+2] = (Math.random() - 0.5) * 6;
+      }
+    }
+    pos.needsUpdate = true;
+    emberMat.opacity = 0.5 + Math.sin(elapsed * 1.5) * 0.15;
+  }
+
+  // ---- Animate nebula (pulsing) ----
+  const nebulaPulse = 1.0 + Math.sin(elapsed * 0.8) * 0.15;
+  nebula.scale.set(8 * nebulaPulse, 8 * nebulaPulse, 1);
+  nebulaMat.opacity = 0.4 + Math.sin(elapsed * 0.8) * 0.15;
+
+  // ---- Animate aurora vertex displacement ----
+  [aurora1, aurora2, aurora3].forEach((a, ai) => {
+    const { origY, posAttr } = a.userData;
+    for (let i = 0; i < posAttr.count; i++) {
+      const ox = posAttr.getX(i);
+      posAttr.setY(i, origY[i] + Math.sin(elapsed * 0.3 + ox * 0.2 + ai * 2) * 0.8);
+    }
+    posAttr.needsUpdate = true;
+    a.material.opacity = 0.03 + Math.sin(elapsed * 0.2 + ai) * 0.015;
+  });
+
+  // ---- Subtle star twinkle ----
+  stars.rotation.y = elapsed * 0.005;
+  stars.rotation.x = Math.sin(elapsed * 0.01) * 0.01;
+
+  // ---- Point light animation ----
+  pointLight1.intensity = 1.5 + Math.sin(elapsed * 0.8) * 0.5;
+  pointLight1.position.x = Math.sin(elapsed * 0.3) * 0.5;
+  pointLight1.position.y = Math.cos(elapsed * 0.4) * 0.3;
+
+  renderer.render(scene, camera);
+}
+
+/* ============================================================
+   RESIZE HANDLER
+   ============================================================ */
+window.addEventListener('resize', () => {
+  camera.aspect = window.innerWidth / window.innerHeight;
+  camera.updateProjectionMatrix();
+  renderer.setSize(window.innerWidth, window.innerHeight);
+});
+
+/* ============================================================
+   BOOT SEQUENCE — wait for fonts, then initialize everything
+   ============================================================ */
+document.fonts.ready.then(() => {
+  // Small delay for textures to be ready
+  setTimeout(() => {
+    const overlay = document.getElementById('loading-overlay');
+    overlay.classList.add('fade-out');
+    setTimeout(() => overlay.remove(), 1000);
+    animate();
+    initMediaPipe();
+  }, 500);
+});
+
+</script>
+</body>
+</html>
